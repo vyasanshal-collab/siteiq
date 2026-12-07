@@ -1,0 +1,26 @@
+# One-click demo on Render.com (free plan). Render reads this file when you create a "Blueprint".
+# Free plan notes: the app sleeps after 15 minutes without visitors (first open then takes ~1 minute),
+# and data is wiped whenever the service restarts or redeploys. For real use, follow README.md.
+services:
+  - type: web
+    name: siteiq-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: node server/index.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FACE_PROVIDER
+        value: mock
+      - key: ALLOW_MOCK_FACE
+        value: "yes"
+      - key: DEMO_SEED
+        value: "yes"
+      - key: ADMIN_NAME
+        value: Owner
+      - key: ADMIN_MOBILE
+        sync: false
+      - key: ADMIN_PIN
+        sync: false

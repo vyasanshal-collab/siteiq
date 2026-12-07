@@ -1,0 +1,22 @@
+{
+  "name": "siteiq",
+  "version": "1.0.0",
+  "description": "SiteIQ internal field app: material, face attendance, expenses and bills",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "setup": "node server/setup.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@aws-sdk/client-rekognition": "^3.1161.0",
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.2"
+  },
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  }
+}

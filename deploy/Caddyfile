@@ -1,0 +1,9 @@
+# Caddy gives free automatic HTTPS. Replace the domain with yours.
+# Copy to /etc/caddy/Caddyfile, then: sudo systemctl reload caddy
+app.yourcompany.in {
+	encode gzip
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy 127.0.0.1:3000
+}

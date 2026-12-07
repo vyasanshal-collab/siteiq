@@ -1,0 +1,16 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SiteIQFaceCollection",
+      "Effect": "Allow",
+      "Action": [
+        "rekognition:CreateCollection",
+        "rekognition:IndexFaces",
+        "rekognition:SearchFacesByImage",
+        "rekognition:DeleteFaces"
+      ],
+      "Resource": "arn:aws:rekognition:ap-south-1:YOUR_AWS_ACCOUNT_ID:collection/siteiq-workers"
+    }
+  ]
+}

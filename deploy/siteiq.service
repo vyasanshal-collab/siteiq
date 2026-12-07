@@ -1,0 +1,22 @@
+# systemd service: copy to /etc/systemd/system/siteiq.service
+[Unit]
+Description=SiteIQ field app
+After=network.target
+
+[Service]
+Type=simple
+User=siteiq
+WorkingDirectory=/opt/siteiq
+EnvironmentFile=/opt/siteiq/.env
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/siteiq
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

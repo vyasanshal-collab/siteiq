@@ -1,17 +1,18 @@
 const { bad, notFound, str, intId, istDay } = require('../util');
 const { validMobile } = require('../auth');
 const { deletePhoto } = require('../photos');
+const { validDay, recompute } = require('../plan');
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Field types: 'str!' required text, 'str' optional text, 'num' number >= 0, 'num?' number or empty,
 // 'int' whole number >= 0, 'bool', 'enum:a|b', 'ref:table' id in table.
 const ENTITIES = {
-  sites: { table: 'sites', fields: { name: 'str!', address: 'str', lat: 'num?', lng: 'num?', radius_m: 'int', tolerance_pct: 'num', expense_auto_limit: 'num', active: 'bool' } },
+  sites: { table: 'sites', fields: { name: 'str!', address: 'str', lat: 'num?', lng: 'num?', radius_m: 'int', tolerance_pct: 'num', expense_auto_limit: 'num', work_days: 'enum:1111110|1111111|1111100', active: 'bool' } },
   vendors: { table: 'vendors', fields: { name: 'str!', kind: 'enum:material|labour|service', phone: 'str', gstin: 'str', active: 'bool' } },
   items: { table: 'items', fields: { name: 'str!', unit: 'str!', active: 'bool' } },
   pos: { table: 'pos', fields: { site_id: 'ref:sites', po_no: 'str!', vendor_id: 'ref:vendors', po_date: 'str', active: 'bool' },
     lines: { table: 'po_lines', fk: 'po_id', fields: { item_id: 'ref:items', qty: 'num', rate: 'num' } } },
-  activities: { table: 'activities', fields: { site_id: 'ref:sites', name: 'str!', boq_ref: 'str', unit: 'str!', done_qty: 'num', active: 'bool' },
+  activities: { table: 'activities', fields: { site_id: 'ref:sites', grp: 'str', name: 'str!', boq_ref: 'str', dar_code: 'str', unit: 'str!', planned_qty: 'num', start_day: 'day?', finish_day: 'day?', rate: 'num?', opening_qty: 'num', seq: 'int', active: 'bool' },
     lines: { table: 'activity_norms', fk: 'activity_id', fields: { item_id: 'ref:items', norm: 'num' } } },
   gangs: { table: 'gangs', fields: { site_id: 'ref:sites', vendor_id: 'ref:vendors', trade: 'str!', planned: 'int', activity_id: 'ref?:activities', norm: 'num?', norm_unit: 'str', active: 'bool' } },
   workers: { table: 'workers', fields: { gang_id: 'ref:gangs', name: 'str!', code: 'str', active: 'bool' } },
@@ -31,6 +32,7 @@ module.exports = (r, ctx) => {
       else if (t === 'num' || t === 'int') { const n = Number(v); if (!Number.isFinite(n) || n < 0) throw bad(`${k} must be a number of 0 or more.`); out[k] = t === 'int' ? Math.round(n) : n; }
       else if (t === 'num?') { if (v === '' || v == null) out[k] = null; else { const n = Number(v); if (!Number.isFinite(n)) throw bad(`${k} must be a number.`); out[k] = n; } }
       else if (t === 'bool') out[k] = v ? 1 : 0;
+      else if (t === 'day?') { if (v === '' || v == null) out[k] = null; else { if (!validDay(v)) throw bad(`${k.replace('_day', '')} must be a date.`); out[k] = v; } }
       else if (t.startsWith('enum:')) { if (!t.slice(5).split('|').includes(v)) throw bad(`${k} is not valid.`); out[k] = v; }
       else if (t.startsWith('ref:') || t.startsWith('ref?:')) {
         const optional = t.startsWith('ref?:'); const table = t.split(':')[1];
@@ -72,12 +74,14 @@ module.exports = (r, ctx) => {
     if (!ent) throw notFound();
     const row = clean(ent.fields, req.body, false);
     if (!('active' in row)) row.active = 1;
+    if (name === 'activities' && row.start_day && row.finish_day && row.finish_day < row.start_day) throw bad('Finish date is before the start date.');
     const id = db.transaction(() => {
       if (name === 'workers' && !row.code) row.code = 'TMP';
       if (name === 'gangs') { const v = db.prepare('SELECT kind FROM vendors WHERE id = ?').get(row.vendor_id); if (v.kind !== 'labour') throw bad('A gang must belong to a labour supplier.'); }
       const cols = Object.keys(row);
       const info = db.prepare(`INSERT INTO ${ent.table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map(c => row[c]));
       const newId = info.lastInsertRowid;
+      if (name === 'activities') recompute(db, newId);
       if (name === 'workers' && row.code === 'TMP') db.prepare('UPDATE workers SET code = ? WHERE id = ?').run('W' + String(1000 + Number(newId)), newId);
       saveLines(ent, newId, req.body.lines, row.site_id);
       return newId;
@@ -93,10 +97,12 @@ module.exports = (r, ctx) => {
     const cur = db.prepare(`SELECT * FROM ${ent.table} WHERE id = ?`).get(id);
     if (!cur) throw notFound();
     const row = clean(ent.fields, req.body, true);
+    if (name === 'activities') { const st = 'start_day' in row ? row.start_day : cur.start_day, fi = 'finish_day' in row ? row.finish_day : cur.finish_day; if (st && fi && fi < st) throw bad('Finish date is before the start date.'); }
     db.transaction(() => {
       const cols = Object.keys(row);
       if (cols.length) db.prepare(`UPDATE ${ent.table} SET ${cols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map(c => row[c]), id);
       saveLines(ent, id, req.body.lines, row.site_id || cur.site_id);
+      if (name === 'activities') recompute(db, id);
     })();
     // A worker who leaves: delete their face data.
     if (name === 'workers' && row.active === 0 && cur.face_id) {

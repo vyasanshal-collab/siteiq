@@ -179,3 +179,15 @@ For a new edition, convert the PDFs and check them with the tools in `tools/dar/
     pdftotext -layout DAR_Vol_I.pdf v1.txt && pdftotext -layout DAR_Vol_II.pdf v2.txt
     python3 tools/dar/parse_dar.py v1.txt v2.txt data/dar/dar-2025-civil.json   # change "edition" inside the script first
     python3 tools/dar/verify.py data/dar/dar-2025-civil.json                    # arithmetic checks
+
+## Plan (construction planning and progress)
+
+The **Plan** tab (admins and site engineers; storekeepers and labour suppliers cannot open it):
+
+- **Plan per activity:** group (block / floor / stage), planned quantity, planned start and finish, optional rate and DAR code. Add these in Setup → Work items, plan and norms, or import the whole plan from Excel (Setup → Import plan, or Plan → Import plan; the template is downloadable there). Each site has a working-week setting (Mon–Sat by default).
+- **Targets:** a straight-line plan spreads each activity's quantity over the working days between start and finish. That gives the day, week and month targets automatically. The engineer or PM can set a different target for a week or a month; the day target then comes from the week's target.
+- **Daily progress (DPR):** quantity done per activity, manpower by gang/trade (pre-filled from that day's face check-ins for gangs assigned to the activity), and remarks. Works offline. Site engineers can enter or correct the last 3 days; admins any past day.
+- **Tracking:** day / week / month views of target vs achieved, % complete vs % planned, status (on track, behind, critical = more than 10% of scope behind), man-days and output per man-day, required rate to finish on time, recent pace and forecast finish. Material issued by the store to each activity is compared with work done × norm.
+- **Reports:** CSV download for any day, week or month (activities, manpower by trade, material). Activities behind plan, and a missing daily entry after 4 pm, appear on the Home screen.
+
+Admins now open Setup from the ☰ menu.

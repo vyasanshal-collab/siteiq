@@ -246,3 +246,100 @@ test('DAR rates: engineers and admins search and read analysis; storekeeper and 
     assert.equal((await s.get('/api/dar/meta')).status, 403);
   }
 });
+
+// ---------- Planning ----------
+const P = require('../server/plan');
+
+test('plan maths: working days, periods and straight-line baseline', () => {
+  assert.equal(P.monIdx(P.toN('2026-12-07')), 0, '7 Dec 2026 is a Monday');
+  assert.equal(P.workDays('2026-12-01', '2026-12-31', '1111110'), 27);
+  assert.equal(P.workDays('2026-12-01', '2026-12-31', '1111111'), 31);
+  assert.equal(P.workDays('2026-12-10', '2026-12-01'), 0);
+  let n = 0; for (let d = '2026-01-01'; d <= '2026-12-31'; d = P.addDays(d, 1)) if (P.isWorkDay(d, '1111100')) n++;
+  assert.equal(P.workDays('2026-01-01', '2026-12-31', '1111100'), n, 'fast count = day-by-day count');
+  assert.deepEqual(P.periodRange('week', '2026-12-13'), { from: '2026-12-07', to: '2026-12-13' });
+  assert.deepEqual(P.periodRange('month', '2028-02-10'), { from: '2028-02-01', to: '2028-02-29' }, 'leap year');
+  const a = { planned_qty: 270, start_day: '2026-12-01', finish_day: '2026-12-31' };
+  assert.equal(P.baselineCum(a, '2026-11-30', '1111110'), 0);
+  assert.equal(P.baselineCum(a, '2026-12-05', '1111110'), 50);
+  assert.equal(P.baselineCum(a, '2026-12-06', '1111110'), 50, 'Sunday adds nothing');
+  assert.equal(P.baselineCum(a, '2027-01-05', '1111110'), 270);
+});
+
+test('plan: storekeeper and labour supplier cannot open or enter planning', async () => {
+  const site = db.prepare(`SELECT id FROM sites WHERE name LIKE 'DEMO%'`).get().id;
+  for (const m of ['9000000002', '9000000004']) {
+    const s = await session(m);
+    assert.equal((await s.get(`/api/sites/${site}/plan`)).status, 403);
+    assert.equal((await s.get(`/api/sites/${site}/plan/entry`)).status, 403);
+    assert.equal((await s.post(`/api/sites/${site}/plan/progress`, { activity_id: 1, day: istDay(), qty: 1 })).status, 403);
+  }
+});
+
+test('plan: import, daily progress with manpower, targets, report and CSV', async () => {
+  const site = db.prepare(`SELECT id FROM sites WHERE name LIKE 'DEMO%'`).get().id;
+  const a = await session('9876543210', '123456'), e = await session('9000000003');
+  const today = istDay(), wk = P.periodRange('week', today);
+  // Import: engineers cannot; bad rows are listed and nothing is saved.
+  const rows = [{ group: 'Test block', activity: 'Test PCC', unit: 'cum', planned_qty: '60', start: P.addDays(today, -6), finish: P.addDays(today, 30), rate: '5000' }];
+  assert.equal((await e.post(`/api/sites/${site}/plan/import`, { rows })).status, 403);
+  const badImp = await a.post(`/api/sites/${site}/plan/import`, { rows: [...rows, { activity: 'No unit' }, { activity: 'Bad date', unit: 'sqm', start: '31/12/2026' }] });
+  assert.equal(badImp.status, 400); assert.equal(badImp.data.rows.length, 2);
+  assert.ok(!db.prepare(`SELECT 1 FROM activities WHERE name = 'Test PCC'`).get(), 'nothing saved when a row is wrong');
+  const imp = await a.post(`/api/sites/${site}/plan/import`, { rows });
+  assert.deepEqual(imp.data, { added: 1, updated: 0 });
+  const again = await a.post(`/api/sites/${site}/plan/import`, { rows: [{ ...rows[0], planned_qty: '64' }] });
+  assert.deepEqual(again.data, { added: 0, updated: 1 }, 'same group + name updates');
+  const act = db.prepare(`SELECT * FROM activities WHERE name = 'Test PCC'`).get();
+  assert.equal(act.planned_qty, 64);
+
+  // Daily entry: gang + own staff; saving again replaces, never adds twice.
+  const gang = db.prepare('SELECT id, trade FROM gangs WHERE site_id = ? LIMIT 1').get(site);
+  const entry = { activity_id: act.id, day: today, qty: 5, remarks: 'Grid A–C', deployment: [{ gang_id: gang.id, workers: 4 }, { trade: 'Masons (own)', workers: 2.5 }] };
+  assert.equal((await e.post(`/api/sites/${site}/plan/progress`, entry)).data.done, 5);
+  assert.equal((await e.post(`/api/sites/${site}/plan/progress`, { ...entry, qty: 6 })).data.done, 6);
+  assert.equal(db.prepare('SELECT SUM(workers) AS w FROM deployment WHERE activity_id = ?').get(act.id).w, 6.5);
+  const y = P.addDays(today, -1);
+  await e.post(`/api/sites/${site}/plan/progress`, { activity_id: act.id, day: y, qty: 4, deployment: [{ trade: 'Masons (own)', workers: 2 }] });
+  // Day windows: no future days; engineers only the last 3 days; admins any past day.
+  assert.equal((await e.post(`/api/sites/${site}/plan/progress`, { ...entry, day: P.addDays(today, 1) })).status, 400);
+  assert.equal((await e.post(`/api/sites/${site}/plan/progress`, { ...entry, day: P.addDays(today, -5) })).status, 403);
+  assert.equal((await a.post(`/api/sites/${site}/plan/progress`, { activity_id: act.id, day: P.addDays(today, -5), qty: 3 })).status, 200);
+  assert.equal(db.prepare('SELECT done_qty FROM activities WHERE id = ?').get(act.id).done_qty, 13);
+  // Clearing an entry (0, no manpower, no remarks) removes it.
+  await a.post(`/api/sites/${site}/plan/progress`, { activity_id: act.id, day: P.addDays(today, -5), qty: 0 });
+  assert.equal(db.prepare('SELECT done_qty FROM activities WHERE id = ?').get(act.id).done_qty, 10);
+
+  // Week report: achieved = entries inside the week; man-days and value follow.
+  const rep = await e.get(`/api/sites/${site}/plan?period=week&date=${today}`);
+  const row = rep.data.activities.find(x => x.id === act.id);
+  const inWeek = [today, y].filter(d => d >= wk.from).length === 2 ? 10 : 6;
+  assert.equal(row.achieved, inWeek);
+  assert.equal(row.target_source, 'plan');
+  assert.equal(row.value, inWeek * 5000);
+  // Week target set by the team wins; the day target is the week target over its working days.
+  assert.equal((await e.put(`/api/sites/${site}/plan/targets`, { activity_id: act.id, period: 'week', start_day: today, qty: 36 })).status, 200);
+  const rep2 = await e.get(`/api/sites/${site}/plan?period=week&date=${today}`);
+  assert.equal(rep2.data.activities.find(x => x.id === act.id).target, 36);
+  const ent = await e.get(`/api/sites/${site}/plan/entry?day=${today}`);
+  const er = ent.data.activities.find(x => x.id === act.id);
+  if (P.isWorkDay(today, '1111110')) assert.equal(er.target, 6); else assert.equal(er.target, 0);
+  assert.equal(er.progress.qty, 6); assert.equal(er.deployment.length, 2);
+  await e.put(`/api/sites/${site}/plan/targets`, { activity_id: act.id, period: 'week', start_day: today, qty: null });
+  assert.equal((await e.get(`/api/sites/${site}/plan?period=week&date=${today}`)).data.activities.find(x => x.id === act.id).target_source, 'plan');
+  // Activity detail: series, manpower by trade, entries.
+  const det = await e.get(`/api/sites/${site}/plan/activities/${act.id}?period=month&date=${today}`);
+  assert.ok(det.data.series.length > 2);
+  assert.ok(det.data.activity.manpower.some(m => m.trade === 'Masons (own)'));
+  assert.equal(det.data.entries[0].day, today);
+  // CSV
+  const csv = await fetch(`${base}/api/sites/${site}/plan/report.csv?period=week`, { headers: { cookie: (await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobile: '9000000003', pin: '111111' }) })).headers.get('set-cookie').split(';')[0] } });
+  const text = await csv.text();
+  assert.equal(csv.status, 200); assert.ok(text.includes('Test PCC') && text.includes('Manpower by trade'));
+  // The measurement-book correction keeps daily entries and adjusts only the earlier work.
+  assert.equal((await e.patch(`/api/activities/${act.id}/done`, { done_qty: 5 })).status, 400);
+  assert.equal((await e.patch(`/api/activities/${act.id}/done`, { done_qty: 15 })).status, 200);
+  assert.equal(db.prepare('SELECT opening_qty FROM activities WHERE id = ?').get(act.id).opening_qty, 5);
+  // Admin set-up refuses a finish before the start.
+  assert.equal((await a.put(`/api/admin/activities/${act.id}`, { finish_day: P.addDays(today, -30) })).status, 400);
+});

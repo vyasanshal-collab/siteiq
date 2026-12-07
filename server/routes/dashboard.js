@@ -1,5 +1,6 @@
 const { istDay, round } = require('../util');
 const calc = require('../calc');
+const P = require('../plan');
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 module.exports = (r, { db, auth }) => {
@@ -57,6 +58,18 @@ module.exports = (r, { db, auth }) => {
         if (pct < 90) alerts.push({ sev: 'warn', kind: 'productivity', text: `${g.trade} output ${pct}% of norm`, sub: `${g.output} ${g.norm_unit} by ${n} workers`, link: 'labour' });
       }
     });
+    // Planning: activities behind plan today, and a reminder if today's progress is missing.
+    const day = { from: today, to: today };
+    const acts = db.prepare('SELECT * FROM activities WHERE site_id = ? AND active = 1 AND planned_qty > 0 AND start_day IS NOT NULL AND finish_day IS NOT NULL AND start_day <= ?').all(s, today);
+    const behind = acts.map(a => P.activityRow(db, a, 'day', day, today, site.work_days, false)).filter(x => x.status === 'behind' || x.status === 'critical');
+    const nice = d => { const [y, m, dd] = d.split('-'); return `${+dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m - 1]} ${y}`; };
+    behind.sort((a, b) => (a.done_pct - a.planned_pct) - (b.done_pct - b.planned_pct)).slice(0, 5).forEach(x => alerts.push({
+      sev: x.status === 'critical' ? 'bad' : 'warn', kind: 'plan_behind', text: `${x.name}: ${Math.round(x.done_pct)}% done vs ${Math.round(x.planned_pct)}% planned`,
+      sub: `${x.grp ? x.grp + ' · ' : ''}needs ${round(x.required_per_day, 2)} ${x.unit}/day${x.forecast_finish && x.forecast_finish !== 'done' ? ` · forecast finish ${nice(x.forecast_finish)}` : ''}`, link: `plan-${x.id}` }));
+    const running = acts.filter(a => a.finish_day >= today && (a.done_qty || 0) < a.planned_qty).length;
+    const entered = db.prepare('SELECT COUNT(*) AS n FROM progress WHERE site_id = ? AND day = ?').get(s, today).n;
+    if (running && !entered && P.isWorkDay(today, site.work_days) && Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' }).format(new Date())) >= 16)
+      alerts.push({ sev: 'warn', kind: 'plan_missing', text: "Today's progress not entered yet", sub: `${running} activities running`, link: 'plan-entry' });
     const pend = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS amt FROM expenses WHERE site_id = ? AND status = 'pending'`).get(s);
     const order = { bad: 0, warn: 1 };
     alerts.sort((a, b) => order[a.sev] - order[b.sev]);
@@ -67,6 +80,7 @@ module.exports = (r, { db, auth }) => {
         present, planned,
         bills_to_check: bills.length, at_risk: round(bills.reduce((t, b) => t + b.at_risk, 0), 2),
         pending_expenses: pend.n, pending_amount: pend.amt,
+        plan_behind: behind.length, plan_running: running,
       },
       alerts,
     });

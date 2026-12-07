@@ -268,3 +268,38 @@ CREATE TABLE IF NOT EXISTS dar_lines (
 );
 CREATE INDEX IF NOT EXISTS dar_lines_item ON dar_lines(item_id, seq);
 CREATE VIRTUAL TABLE IF NOT EXISTS dar_fts USING fts5(code, description, chapter, content='dar_items', content_rowid='id', tokenize='unicode61');
+
+-- Construction planning: daily progress, manpower deployed and targets per activity.
+-- (Plan columns on activities are added by db.js for older databases.)
+CREATE TABLE IF NOT EXISTS progress (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id),
+  activity_id INTEGER NOT NULL REFERENCES activities(id),
+  day TEXT NOT NULL,
+  qty REAL NOT NULL,                  -- work done that day, in the activity's unit
+  remarks TEXT DEFAULT '',
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  updated_at TEXT DEFAULT (datetime('now')),
+  client_id TEXT UNIQUE,
+  UNIQUE (activity_id, day)
+);
+CREATE INDEX IF NOT EXISTS progress_site_day ON progress(site_id, day);
+CREATE TABLE IF NOT EXISTS deployment (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id),
+  activity_id INTEGER NOT NULL REFERENCES activities(id),
+  day TEXT NOT NULL,
+  gang_id INTEGER NOT NULL DEFAULT 0,  -- 0 = own staff / departmental labour
+  trade TEXT NOT NULL,
+  workers REAL NOT NULL,               -- man-days (half day = 0.5)
+  UNIQUE (activity_id, day, gang_id, trade)
+);
+CREATE INDEX IF NOT EXISTS deployment_site_day ON deployment(site_id, day);
+CREATE TABLE IF NOT EXISTS targets (
+  activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  period TEXT NOT NULL CHECK (period IN ('week','month')),
+  start_day TEXT NOT NULL,             -- Monday of the week, or 1st of the month
+  qty REAL NOT NULL,
+  set_by INTEGER REFERENCES users(id),
+  PRIMARY KEY (activity_id, period, start_day)
+);

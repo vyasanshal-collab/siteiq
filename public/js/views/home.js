@@ -27,6 +27,7 @@ export async function render(app) {
     <section class="kpis">
       <button type="button" class="kpi ${k.material_over ? 'bad' : 'ok'}" data-go="material-recon"><span class="v">${k.material_over}</span><span class="t">materials used over the norm</span></button>
       <button type="button" class="kpi ${k.present < k.planned ? 'warn' : 'ok'}" data-go="labour"><span class="v num">${k.present}/${k.planned}</span><span class="t">workers present by face check-in vs planned</span></button>
+      <button type="button" class="kpi ${k.plan_behind ? 'warn' : 'ok'}" data-go="plan"><span class="v num">${k.plan_behind}/${k.plan_running}</span><span class="t">running activities behind plan</span></button>
       <button type="button" class="kpi ${k.at_risk > 0 ? 'bad' : 'ok'}" data-go="bills"><span class="v num">${inr(k.at_risk)}</span><span class="t">at risk in ${k.bills_to_check} bills to check</span></button>
       <button type="button" class="kpi ${k.pending_expenses ? 'warn' : 'ok'}" data-go="expenses"><span class="v num">${inr(k.pending_amount)}</span><span class="t">${k.pending_expenses} expenses awaiting approval</span></button>
     </section>

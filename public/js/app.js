@@ -6,6 +6,7 @@ import * as labour from './views/labour.js';
 import * as money from './views/money.js';
 import * as setup from './views/setup.js';
 import * as rates from './views/rates.js';
+import * as plan from './views/plan.js';
 
 const ICON = {
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
@@ -13,18 +14,21 @@ const ICON = {
   labour: '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M2 14h20v3H2z"/><path d="M10 6V4h4v2"/>',
   expenses: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2"/>',
   bills: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h7M9 17h5"/>',
+  plan: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M7 13h4M7 17h7"/>',
   rates: '<path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/><path d="M12 13h5M12 16h4"/>',
   setup: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
 };
 
 // Tabs per role. Screens a role cannot use are not offered, and the server refuses them anyway.
 const TABS = {
-  admin: [['home', 'Home'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates'], ['setup', 'Setup']],
-  engineer: [['home', 'Home'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
+  admin: [['home', 'Home'], ['plan', 'Plan'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
+  engineer: [['home', 'Home'], ['plan', 'Plan'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
   store: [['home', 'Home'], ['material', 'Material']],
   supplier: [['home', 'Attendance']],
 };
-const ROUTES = { home, material, labour, expenses: money, bills: money, setup, rates };
+const ROUTES = { home, material, labour, expenses: money, bills: money, setup, rates, plan };
+// Screens reached from the ☰ menu instead of a tab.
+const MENU_ROUTES = { admin: ['setup'] };
 
 export const app = {
   me: null, sites: [], siteId: null, today: null, route: 'home', handlers: {},
@@ -45,7 +49,7 @@ window.siteiqApp = app;
 
 function allowed(route) {
   const top = route.split('-')[0];
-  return (TABS[app.role] || []).some(([k]) => k === top) || (top === 'bill' && TABS[app.role].some(([k]) => k === 'bills'));
+  return (TABS[app.role] || []).some(([k]) => k === top) || (MENU_ROUTES[app.role] || []).includes(top) || (top === 'bill' && TABS[app.role].some(([k]) => k === 'bills'));
 }
 
 async function render() {
@@ -126,6 +130,7 @@ async function showOutbox() {
 
 function showMenu() {
   openSheet(`<h2>${esc(app.me.name)}</h2><div class="menu">
+    ${app.role === 'admin' ? '<button type="button" class="btn block" data-go="setup">Setup (sites, people, materials, plan)</button>' : ''}
     <button type="button" class="btn block" data-act="pin">Change my PIN</button>
     <button type="button" class="btn block" data-act="outbox">Entries waiting to send</button>
     <button type="button" class="btn block danger" data-act="logout">Log out</button>
@@ -143,7 +148,7 @@ function showPin() {
 document.addEventListener('click', async e => {
   const t = e.target.closest('button, a[data-go]');
   if (!t) return;
-  if (t.dataset.go) { e.preventDefault(); app.go(t.dataset.go); return; }
+  if (t.dataset.go) { e.preventDefault(); if (!$('#sheet').hidden) closeSheet(); app.go(t.dataset.go); return; }
   if (t.hasAttribute('data-close')) { closeSheet(); return; }
   if (t.id === 'syncBtn') { showOutbox(); return; }
   if (t.id === 'menuBtn') { showMenu(); return; }

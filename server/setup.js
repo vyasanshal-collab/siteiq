@@ -40,7 +40,7 @@ function demo(db) {
     const by = admin ? admin.id : db.prepare(`INSERT INTO users (name, mobile, pin_hash, role) VALUES ('Demo Admin','9000000001',?, 'admin')`).run(hashPin('111111')).lastInsertRowid;
     const mk = (name, mobile, role, vendor) => { const id = db.prepare('INSERT INTO users (name, mobile, pin_hash, role, vendor_id) VALUES (?,?,?,?,?)').run(name, mobile, hashPin('111111'), role, vendor || null).lastInsertRowid; db.prepare('INSERT INTO user_sites VALUES (?,?)').run(id, site); return id; };
     const store = mk('Demo Storekeeper', '9000000002', 'store');
-    mk('Demo Site Engineer', '9000000003', 'engineer');
+    const eng = mk('Demo Site Engineer', '9000000003', 'engineer');
     mk('Demo Labour Supplier', '9000000004', 'supplier', vl);
     const g = (po_, item, qty, vendor, day) => db.prepare('INSERT INTO grn (site_id, item_id, qty, po_id, vendor_id, vehicle, day, created_by) VALUES (?,?,?,?,?,?,?,?)').run(site, item, qty, po_, vendor, 'UP16 BT 2231', day, store);
     g(p1, cem, 400, sg, dayAgo(6)); g(p1, cem, 380, sg, dayAgo(2)); g(p2, steel, 6, bs, dayAgo(5)); g(p3, sand, 30, ys, dayAgo(4)); g(p3, agg, 30, ys, dayAgo(4));
@@ -56,6 +56,38 @@ function demo(db) {
     db.prepare('INSERT INTO bill_lines (bill_id, item_id, qty, rate) VALUES (?,?,?,?)').run(b3, sand, 30, 1950);
     db.prepare('INSERT INTO bill_lines (bill_id, item_id, qty, rate) VALUES (?,?,?,?)').run(b3, agg, 30, 1450);
     db.prepare(`INSERT INTO expenses (site_id, category, description, amount, status, day, created_by) VALUES (?,?,?,?,?,?,?)`).run(site, 'Fuel', 'Diesel for DG set, 40 L', 3720, 'pending', today, by);
+
+    // Plan: activities with planned quantity and dates, about three weeks of daily progress and manpower.
+    const P = require('./plan');
+    const isWork = d => P.isWorkDay(d, '1111110');
+    const plan = (id, grp, qty, start, finish, rate, seq) => db.prepare('UPDATE activities SET grp = ?, planned_qty = ?, start_day = ?, finish_day = ?, rate = ?, seq = ?, opening_qty = 0, done_qty = 0 WHERE id = ?').run(grp, qty, start, finish, rate, seq, id);
+    plan(a1, 'Tower B – 5th floor', 120, dayAgo(20), P.addDays(today, 10), 8850, 1);
+    plan(a3, 'Tower B – 6th floor', 18, dayAgo(10), P.addDays(today, 14), 96000, 1);
+    const a4 = act('Brick work 230 mm in CM 1:6', 'BOQ 6.1', 'cum', 0, [[cem, 1.25], [sand, 0.27]]);
+    plan(a4, 'Tower B – 4th floor', 160, dayAgo(25), P.addDays(today, 20), 6300, 1);
+    const a5 = act('Internal plaster 12 mm CM 1:6', 'BOQ 13.1', 'sqm', 0, []);
+    plan(a5, 'Tower B – 3rd floor', 2400, P.addDays(today, 3), P.addDays(today, 40), 310, 1);
+    const a6 = act('Terrace waterproofing', 'BOQ 22.4', 'sqm', 0, []);
+    plan(a6, 'Tower B – Terrace', 300, dayAgo(40), dayAgo(15), 520, 1);
+    const gm = gang(sc, 'Masons', 5, a4, 1.1, 'cum');
+    const prog = db.prepare('INSERT INTO progress (site_id, activity_id, day, qty, remarks, created_by) VALUES (?,?,?,?,?,?)');
+    const dep = db.prepare('INSERT INTO deployment (site_id, activity_id, day, gang_id, trade, workers) VALUES (?,?,?,?,?,?)');
+    let wpDays = 0; for (let k = 40; k >= 16; k--) if (isWork(dayAgo(k))) wpDays++;
+    let wpLeft = 300, wpN = 0;
+    for (let k = 40; k >= 0; k--) {
+      const d = dayAgo(k); if (!isWork(d)) continue;
+      if (k >= 16 && k <= 40) { wpN++; const wq = wpN === wpDays ? Math.round(wpLeft * 1000) / 1000 : Math.round(300 / wpDays * 1000) / 1000; wpLeft -= wq; prog.run(site, a6, d, wq, k === 16 ? 'Terrace complete, ponding test passed' : '', eng); dep.run(site, a6, d, 0, 'Waterproofing applicators', 4); dep.run(site, a6, d, gv, 'Helpers', 2); }
+      if (k <= 25) {   // brickwork: steady but a little under plan
+        const q = [4.2, 3.6, 4.8, 3.9, 0, 4.4][k % 6]; prog.run(site, a4, d, q, q ? '' : 'Bricks not delivered – crew on curing', eng);
+        dep.run(site, a4, d, gm, 'Masons', q ? 4 : 0.5); dep.run(site, a4, d, gv, 'Helpers', q ? 4 : 2);
+      }
+      if (k <= 10) { prog.run(site, a3, d, [0.42, 0.5, 0.46][k % 3], '', eng); dep.run(site, a3, d, gs, 'Bar benders', 4); }
+    }
+    prog.run(site, a1, dayAgo(9), 22, 'Bay 1 poured', eng); dep.run(site, a1, dayAgo(9), 0, 'Masons (own)', 6); dep.run(site, a1, dayAgo(9), gv, 'Helpers', 6);
+    prog.run(site, a1, dayAgo(1), 20, 'Bay 2 poured – pump breakdown for 2 hours', eng); dep.run(site, a1, dayAgo(1), 0, 'Masons (own)', 6); dep.run(site, a1, dayAgo(1), gv, 'Helpers', 6);
+    [a1, a3, a4, a6].forEach(id => P.recompute(db, id));
+    is(cem, 90, a4, dayAgo(12)); is(sand, 12, a4, dayAgo(12)); is(cem, 40, a4, dayAgo(4));
+    db.prepare('INSERT INTO targets (activity_id, period, start_day, qty, set_by) VALUES (?,?,?,?,?)').run(a4, 'week', P.periodRange('week', today).from, 30, by);
   })();
   if (require.main === module) console.log('Demo site added. Demo logins (PIN 111111 for all): storekeeper 9000000002, site engineer 9000000003, labour supplier 9000000004.');
   if (require.main === module) console.log('Workers in the demo are not face-enrolled yet: log in as the site engineer and enrol them first.');

@@ -11,6 +11,7 @@ const S = {
     { k: 'radius_m', label: 'Check-in boundary radius (metres)', type: 'number', def: 250 },
     { k: 'tolerance_pct', label: 'Material variance tolerance (%)', type: 'number', def: 3 },
     { k: 'expense_auto_limit', label: 'Expenses auto-approved up to (₹)', type: 'number', def: 2000 },
+    { k: 'work_days', label: 'Working days (for planning)', type: 'select', options: [['1111110', 'Monday to Saturday (Sunday off)'], ['1111111', 'All 7 days'], ['1111100', 'Monday to Friday']] },
     { k: 'active', label: 'Active', type: 'check', def: true }],
     show: r => [r.name, `${r.lat != null ? 'Boundary set' : 'No location set'} · tolerance ${r.tolerance_pct}% · auto-approve ₹${r.expense_auto_limit}`] },
   users: { title: 'People and logins', url: '/api/admin-users', fields: [
@@ -42,16 +43,23 @@ const S = {
     lines: { label: 'Materials on this PO', fields: [{ k: 'item_id', label: 'Material', type: 'select', ref: 'items' }, { k: 'qty', label: 'Qty', type: 'number' }, { k: 'rate', label: 'Rate ₹', type: 'number' }] },
     siteScoped: true,
     show: (r, lk) => [`${r.po_no} · ${(lk.vendors.find(v => v.id === r.vendor_id) || {}).name || ''}`, `${r.lines.length} materials${r.active ? '' : ' · closed'}`] },
-  activities: { title: 'Work items and norms', url: '/api/admin/activities', fields: [
+  activities: { title: 'Work items, plan and norms', url: '/api/admin/activities', fields: [
     { k: 'site_id', label: 'Site', type: 'select', ref: 'sites', siteDefault: true },
+    { k: 'grp', label: 'Group (block, floor or stage)', type: 'text', hint: 'e.g. Tower B – 5th floor. Activities are listed by group.' },
     { k: 'name', label: 'Work item', type: 'text', req: true, hint: 'e.g. RCC M25 slab – 5th floor' },
-    { k: 'boq_ref', label: 'BOQ reference', type: 'text' },
     { k: 'unit', label: 'Unit of work', type: 'text', req: true, hint: 'cum, sqm, MT…' },
-    { k: 'done_qty', label: 'Work done to date', type: 'number', def: 0 },
+    { k: 'planned_qty', label: 'Planned quantity (total scope)', type: 'number', def: 0 },
+    { k: 'start_day', label: 'Planned start', type: 'date' },
+    { k: 'finish_day', label: 'Planned finish', type: 'date' },
+    { k: 'rate', label: 'Rate ₹ per unit (optional)', type: 'number', hint: 'Contract or DAR rate. Used to show the value of work done and to weight overall progress.' },
+    { k: 'boq_ref', label: 'BOQ reference', type: 'text' },
+    { k: 'dar_code', label: 'DAR item code (optional)', type: 'text', hint: 'e.g. 5.1.3 – links to the analysis in Rates.' },
+    { k: 'opening_qty', label: 'Work done before daily entries began', type: 'number', def: 0, hint: 'Daily progress entries are added to this.' },
+    { k: 'seq', label: 'Order in list', type: 'number', def: 0 },
     { k: 'active', label: 'Active', type: 'check', def: true }],
     lines: { label: 'Material norms (material per unit of work)', fields: [{ k: 'item_id', label: 'Material', type: 'select', ref: 'items' }, { k: 'norm', label: 'Norm', type: 'number' }] },
     siteScoped: true,
-    show: r => [r.name, `${r.boq_ref || 'No BOQ ref'} · ${r.lines.length} norms · done ${r.done_qty} ${r.unit}`] },
+    show: r => [`${r.grp ? r.grp + ' · ' : ''}${r.name}`, `${r.planned_qty ? `${r.planned_qty} ${r.unit} planned` : 'No plan'}${r.start_day ? ` · ${r.start_day} to ${r.finish_day || '?'}` : ''} · done ${r.done_qty} ${r.unit} · ${r.lines.length} norms`] },
   gangs: { title: 'Labour gangs', url: '/api/admin/gangs', fields: [
     { k: 'site_id', label: 'Site', type: 'select', ref: 'sites', siteDefault: true },
     { k: 'vendor_id', label: 'Labour supplier', type: 'select', ref: 'vendors', filter: v => v.kind === 'labour' },
@@ -73,7 +81,7 @@ const S = {
 };
 
 const SECTIONS = [['sites', 'Sites'], ['users', 'People and logins'], ['vendors', 'Vendors and labour suppliers'], ['items', 'Materials'], ['stock', 'Opening stock and minimum levels'],
-  ['pos', 'Purchase orders'], ['activities', 'Work items and norms'], ['gangs', 'Labour gangs'], ['workers', 'Workers'], ['exports', 'Download data (CSV)'], ['audit', 'Activity log']];
+  ['pos', 'Purchase orders'], ['activities', 'Work items, plan and norms'], ['plan-import', 'Import plan from Excel (CSV)'], ['gangs', 'Labour gangs'], ['workers', 'Workers'], ['exports', 'Download data (CSV)'], ['audit', 'Activity log']];
 
 let lk = {};
 async function lookups() {
@@ -222,5 +230,5 @@ export async function render(app, route) {
     return;
   }
   app.view.innerHTML = `<section class="stack"><h1>Setup</h1><p class="small muted">Set up once, then keep it current. Suggested order: sites, materials, opening stock, vendors, purchase orders, work items, labour gangs, workers, people.</p></section>
-    <section class="card"><div class="list">${SECTIONS.map(([k, l]) => `<button type="button" class="li" data-go="setup-${k}"><span class="main"><b>${l}</b></span><span class="muted">›</span></button>`).join('')}</div></section>`;
+    <section class="card"><div class="list">${SECTIONS.map(([k, l]) => `<button type="button" class="li" data-go="${k.startsWith('plan') ? k : 'setup-' + k}"><span class="main"><b>${l}</b></span><span class="muted">›</span></button>`).join('')}</div></section>`;
 }

@@ -153,7 +153,10 @@ module.exports = (r, ctx) => {
     if (!a) throw notFound('Activity not found.');
     auth.assertSite(req, a.site_id);
     const done = posNum(req.body.done_qty, 'Work done', { max: 1e8, allowZero: true });
-    db.prepare('UPDATE activities SET done_qty = ? WHERE id = ?').run(done, a.id);
+    // Work done = work before daily entries + daily progress entries. Adjust the first part.
+    const daily = db.prepare('SELECT COALESCE(SUM(qty),0) AS q FROM progress WHERE activity_id = ?').get(a.id).q;
+    if (done < daily - 1e-9) throw bad(`Daily progress entries already add up to ${daily} ${a.unit}. Correct those entries in Plan instead.`);
+    db.prepare('UPDATE activities SET opening_qty = ?, done_qty = ? WHERE id = ?').run(Math.round((done - daily) * 1000) / 1000, done, a.id);
     audit(req.user.id, 'work_done', 'activity', a.id, { from: a.done_qty, to: done });
     res.json({ ok: true });
   }));

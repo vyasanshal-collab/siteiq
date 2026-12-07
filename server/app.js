@@ -86,6 +86,7 @@ function createApp(cfg, deps = {}) {
   require('./routes/admin')(r, ctx);
   require('./routes/photos')(r, ctx);
   require('./routes/dar')(r, ctx);
+  require('./routes/plan')(r, ctx);
   app.use('/api', r);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.', 'not_found')));
 

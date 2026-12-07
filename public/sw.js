@@ -1,7 +1,7 @@
 // Service worker: keeps the app itself available offline. API data is never cached here.
-const VERSION = 'siteiq-v2';
+const VERSION = 'siteiq-v3';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png',
-  '/js/app.js', '/js/api.js', '/js/ui.js', '/js/views/home.js', '/js/views/material.js', '/js/views/labour.js', '/js/views/money.js', '/js/views/setup.js', '/js/views/rates.js'];
+  '/js/app.js', '/js/api.js', '/js/ui.js', '/js/views/home.js', '/js/views/material.js', '/js/views/labour.js', '/js/views/money.js', '/js/views/setup.js', '/js/views/rates.js', '/js/views/plan.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

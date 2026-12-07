@@ -59,11 +59,11 @@ function createApp(cfg, deps = {}) {
   });
   app.use('/api', auth.loadUser);
 
-  // Safety net: strip any money field from responses to storekeepers and suppliers.
+  // Safety net: block any money field in responses to storekeepers, suppliers and clients.
   app.use('/api', (req, res, next) => {
     const json = res.json.bind(res);
     res.json = body => {
-      if (req.user && (req.user.role === 'store' || req.user.role === 'supplier')) {
+      if (req.user && (req.user.role === 'store' || req.user.role === 'supplier' || req.user.role === 'client')) {
         const leak = findMoney(body);
         if (leak) {
           console.error(`[money-guard] blocked ${leak} for ${req.user.role} on ${req.method} ${req.path}`);
@@ -89,6 +89,15 @@ function createApp(cfg, deps = {}) {
   require('./routes/plan')(r, ctx);
   app.use('/api', r);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.', 'not_found')));
+
+  // Android app (Trusted Web Activity) verification. Set ANDROID_PACKAGE (e.g. in.yourcompany.siteiq) and
+  // ANDROID_SHA256 (one or more SHA-256 certificate fingerprints, comma-separated) from Play Console → App signing.
+  app.get('/.well-known/assetlinks.json', (req, res) => {
+    const pkg = (process.env.ANDROID_PACKAGE || '').trim();
+    const prints = (process.env.ANDROID_SHA256 || '').split(',').map(x => x.trim().toUpperCase()).filter(x => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+    if (!pkg || !prints.length) return res.status(404).json([]);
+    res.json([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: prints } }]);
+  });
 
   // The phone app (static files). The service worker must not be cached long.
   app.use(express.static(path.join(__dirname, '..', 'public'), {

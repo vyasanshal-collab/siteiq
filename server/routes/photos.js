@@ -10,7 +10,7 @@ module.exports = (r, { db, cfg, auth }) => {
     const u = req.user;
     let ok = false;
     if (u.role === 'admin') ok = true;
-    else if (u.role === 'engineer') ok = p.site_id != null && u.siteIds.includes(p.site_id);
+    else if (u.role === 'engineer' || u.role === 'pm') ok = p.site_id != null && u.siteIds.includes(p.site_id);
     else if (u.role === 'store') ok = p.kind === 'challan' && p.created_by === u.id;
     else if (u.role === 'supplier') ok = p.kind === 'checkin' && p.created_by === u.id;
     if (!ok) throw notFound();

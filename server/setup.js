@@ -42,6 +42,8 @@ function demo(db) {
     const store = mk('Demo Storekeeper', '9000000002', 'store');
     const eng = mk('Demo Site Engineer', '9000000003', 'engineer');
     mk('Demo Labour Supplier', '9000000004', 'supplier', vl);
+    mk('Demo Project Manager', '9000000005', 'pm');
+    mk('Demo Client', '9000000006', 'client');
     const g = (po_, item, qty, vendor, day) => db.prepare('INSERT INTO grn (site_id, item_id, qty, po_id, vendor_id, vehicle, day, created_by) VALUES (?,?,?,?,?,?,?,?)').run(site, item, qty, po_, vendor, 'UP16 BT 2231', day, store);
     g(p1, cem, 400, sg, dayAgo(6)); g(p1, cem, 380, sg, dayAgo(2)); g(p2, steel, 6, bs, dayAgo(5)); g(p3, sand, 30, ys, dayAgo(4)); g(p3, agg, 30, ys, dayAgo(4));
     const is = (item, qty, a, day) => db.prepare('INSERT INTO issues (site_id, item_id, qty, activity_id, issued_to, day, created_by) VALUES (?,?,?,?,?,?,?)').run(site, item, qty, a, 'Pour crew', day, store);
@@ -89,7 +91,7 @@ function demo(db) {
     is(cem, 90, a4, dayAgo(12)); is(sand, 12, a4, dayAgo(12)); is(cem, 40, a4, dayAgo(4));
     db.prepare('INSERT INTO targets (activity_id, period, start_day, qty, set_by) VALUES (?,?,?,?,?)').run(a4, 'week', P.periodRange('week', today).from, 30, by);
   })();
-  if (require.main === module) console.log('Demo site added. Demo logins (PIN 111111 for all): storekeeper 9000000002, site engineer 9000000003, labour supplier 9000000004.');
+  if (require.main === module) console.log('Demo site added. Demo logins (PIN 111111 for all): storekeeper 9000000002, site engineer 9000000003, labour supplier 9000000004, project manager 9000000005, client 9000000006.');
   if (require.main === module) console.log('Workers in the demo are not face-enrolled yet: log in as the site engineer and enrol them first.');
 }
 

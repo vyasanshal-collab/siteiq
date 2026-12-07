@@ -91,7 +91,7 @@ Set `S3_BUCKET` in that line to also copy backups off the server. **Test a resto
 Copy the new code to the server, run `npm ci --omit=dev`, then `sudo systemctl restart siteiq`. The database schema is created and extended automatically.
 
 ### Try it before going live
-`node server/setup.js demo` adds a sample site with sample data and three demo logins (PIN 111111): storekeeper 9000000002, site engineer 9000000003, labour supplier 9000000004. **Do this on a test copy only, not on the live server.** On a laptop without AWS, leave `NODE_ENV` unset and the app uses a fake face matcher that accepts any face. The app refuses to use the fake matcher in production.
+`node server/setup.js demo` adds a sample site with sample data and five demo logins (PIN 111111): storekeeper 9000000002, site engineer 9000000003, labour supplier 9000000004, project manager 9000000005, client 9000000006. **Do this on a test copy only, not on the live server.** On a laptop without AWS, leave `NODE_ENV` unset and the app uses a fake face matcher that accepts any face. The app refuses to use the fake matcher in production.
 
 ---
 
@@ -191,3 +191,14 @@ The **Plan** tab (admins and site engineers; storekeepers and labour suppliers c
 - **Reports:** CSV download for any day, week or month (activities, manpower by trade, material). Activities behind plan, and a missing daily entry after 4 pm, appear on the Home screen.
 
 Admins now open Setup from the ☰ menu.
+
+## Roles
+
+| Role | Sees and does |
+|---|---|
+| Admin (owner) | Everything on all sites: set-up, logins, approvals of expenses and bills. |
+| Project manager | Everything a site engineer can do on their assigned sites, plus: edit the plan (add/change activities, import from Excel), correct progress for any past day, and a "My sites" view on Home showing each site's progress and whether its engineers entered today's DPR. Cannot create logins, change set-up or approve bills/expenses above the site limit. |
+| Site engineer | Daily progress, targets, material, labour and face check-in, expenses, bills (view), DAR rates on their sites. Can correct progress for the last 3 days. |
+| Storekeeper | Material receipts and issues, quantities only (no rates or values). |
+| Labour supplier | Face check-in of their own workers only. |
+| Client | Project progress only, read-only: day/week/month targets vs achieved, % complete vs planned, status, forecast finish, progress chart and man-days by trade. Never sees rates, values, material, vendor names, internal remarks or who entered what (enforced on the server). |

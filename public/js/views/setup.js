@@ -17,12 +17,12 @@ const S = {
   users: { title: 'People and logins', url: '/api/admin-users', fields: [
     { k: 'name', label: 'Name', type: 'text', req: true },
     { k: 'mobile', label: 'Mobile number (login)', type: 'text', req: true },
-    { k: 'role', label: 'Role', type: 'select', options: [['store', 'Storekeeper'], ['engineer', 'Site engineer'], ['supplier', 'Labour supplier'], ['admin', 'Admin (all sites, approvals, set-up)']] },
+    { k: 'role', label: 'Role', type: 'select', options: [['store', 'Storekeeper'], ['engineer', 'Site engineer'], ['pm', 'Project manager (oversees engineers on their sites)'], ['client', 'Client (sees project progress only)'], ['supplier', 'Labour supplier'], ['admin', 'Admin (all sites, approvals, set-up)']] },
     { k: 'vendor_id', label: 'Labour supplier company', type: 'select', ref: 'vendors', filter: v => v.kind === 'labour', blank: true, hint: 'Only for the Labour supplier role.' },
     { k: 'site_ids', label: 'Sites', type: 'multi', ref: 'sites' },
     { k: 'pin', label: 'PIN (6 digits)', type: 'pin', hint: 'Required for a new person. Leave empty to keep the current PIN. Setting it logs the person out of other phones.' },
     { k: 'active', label: 'Active (can log in)', type: 'check', def: true }],
-    show: (r, lk) => [r.name, `${{ store: 'Storekeeper', engineer: 'Site engineer', supplier: 'Labour supplier', admin: 'Admin' }[r.role]} · ${r.mobile}${r.active ? '' : ' · inactive'}${r.site_ids.length ? ' · ' + r.site_ids.map(id => (lk.sites.find(s => s.id === id) || {}).name).join(', ') : ''}`] },
+    show: (r, lk) => [r.name, `${{ store: 'Storekeeper', engineer: 'Site engineer', pm: 'Project manager', client: 'Client', supplier: 'Labour supplier', admin: 'Admin' }[r.role]} · ${r.mobile}${r.active ? '' : ' · inactive'}${r.site_ids.length ? ' · ' + r.site_ids.map(id => (lk.sites.find(s => s.id === id) || {}).name).join(', ') : ''}`] },
   vendors: { title: 'Vendors and labour suppliers', url: '/api/admin/vendors', fields: [
     { k: 'name', label: 'Name', type: 'text', req: true },
     { k: 'kind', label: 'Type', type: 'select', options: [['material', 'Material supplier'], ['labour', 'Labour supplier'], ['service', 'Service']] },

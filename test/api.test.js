@@ -343,3 +343,67 @@ test('plan: import, daily progress with manpower, targets, report and CSV', asyn
   // Admin set-up refuses a finish before the start.
   assert.equal((await a.put(`/api/admin/activities/${act.id}`, { finish_day: P.addDays(today, -30) })).status, 400);
 });
+
+// ---------- Project manager and client roles ----------
+test('client sees only progress, without money, material, vendors, remarks or names', async () => {
+  const site = db.prepare(`SELECT id FROM sites WHERE name LIKE 'DEMO%'`).get().id;
+  const c = await session('9000000006');
+  const rep = await c.get(`/api/sites/${site}/plan?period=month`);
+  assert.equal(rep.status, 200);
+  assert.ok(rep.data.activities.length > 0);
+  assert.equal(findMoney(rep.data), null, 'no money fields');
+  assert.ok(rep.data.activities.every(x => !('materials' in x) && !('rate' in x) && !('value' in x)));
+  const brick = rep.data.activities.find(x => x.name.startsWith('Brick work'));
+  const det = await c.get(`/api/sites/${site}/plan/activities/${brick.id}?period=month`);
+  assert.equal(det.status, 200);
+  assert.equal(det.data.targets, undefined);
+  assert.equal(det.data.activity.materials, undefined);
+  assert.ok(det.data.activity.manpower.every(m => !('vendor' in m) && !('gang_id' in m)));
+  assert.ok(det.data.entries.every(e => !('remarks' in e) && !('by_name' in e)));
+  const text = JSON.stringify(det.data) + JSON.stringify(rep.data);
+  assert.ok(!text.includes('Bricks not delivered') && !text.includes('Demo Site Engineer') && !text.includes('Sharma Construction'));
+  // Nothing else is open to a client.
+  for (const u of [`/api/sites/${site}/dashboard`, `/api/sites/${site}/stock`, `/api/sites/${site}/labour`, `/api/sites/${site}/expenses`, `/api/sites/${site}/bills`, '/api/dar/meta', `/api/sites/${site}/plan/entry`, `/api/sites/${site}/plan/activities`, '/api/plan/portfolio', '/api/admin/sites'])
+    assert.equal((await c.get(u)).status, 403, u);
+  assert.equal((await c.post(`/api/sites/${site}/plan/progress`, { activity_id: brick.id, day: istDay(), qty: 1 })).status, 403);
+  assert.equal((await c.put(`/api/sites/${site}/plan/targets`, { activity_id: brick.id, period: 'week', start_day: istDay(), qty: 1 })).status, 403);
+  const photo = db.prepare('SELECT id FROM photos LIMIT 1').get();
+  if (photo) assert.equal((await c.get(`/api/photos/${photo.id}`)).status, 404);
+  // Client CSV: no remarks column, no material section.
+  const ck = (await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobile: '9000000006', pin: '111111' }) })).headers.get('set-cookie').split(';')[0];
+  const csv = await (await fetch(`${base}/api/sites/${site}/plan/report.csv?period=month`, { headers: { cookie: ck } })).text();
+  assert.ok(!csv.includes('Last remarks') && !csv.includes('Material issued') && !csv.includes('Bricks not delivered'));
+});
+
+test('project manager: edits the plan and corrects old progress on own sites only; no admin powers', async () => {
+  const site = db.prepare(`SELECT id FROM sites WHERE name LIKE 'DEMO%'`).get().id;
+  const other = db.prepare(`INSERT INTO sites (name) VALUES ('Other site – not assigned')`).run().lastInsertRowid;
+  const pm = await session('9000000005'), e = await session('9000000003');
+  const today = istDay();
+  const add = await pm.post(`/api/sites/${site}/plan/activities`, { grp: 'PM block', name: 'PM test activity', unit: 'sqm', planned_qty: 100, start_day: P.addDays(today, -20), finish_day: P.addDays(today, 10) });
+  assert.equal(add.status, 200);
+  assert.equal((await pm.post(`/api/sites/${site}/plan/activities`, { grp: 'PM block', name: 'PM test activity', unit: 'sqm' })).status, 400, 'duplicate name in group');
+  assert.equal((await pm.put(`/api/sites/${site}/plan/activities/${add.data.id}`, { finish_day: P.addDays(today, -30) })).status, 400, 'finish before start');
+  assert.equal((await pm.put(`/api/sites/${site}/plan/activities/${add.data.id}`, { planned_qty: 120 })).status, 200);
+  assert.equal((await e.post(`/api/sites/${site}/plan/activities`, { name: 'Engineer cannot', unit: 'cum' })).status, 403);
+  assert.equal((await pm.post(`/api/sites/${other}/plan/activities`, { name: 'Wrong site', unit: 'cum' })).status, 404);
+  assert.equal((await pm.post(`/api/sites/${site}/plan/import`, { rows: [{ group: 'PM block', activity: 'PM imported', unit: 'cum', planned_qty: 5 }] })).status, 200);
+  // Corrections older than 3 days: project manager yes, engineer no.
+  assert.equal((await pm.post(`/api/sites/${site}/plan/progress`, { activity_id: add.data.id, day: P.addDays(today, -10), qty: 7 })).status, 200);
+  assert.equal((await e.post(`/api/sites/${site}/plan/progress`, { activity_id: add.data.id, day: P.addDays(today, -10), qty: 8 })).status, 403);
+  // Portfolio: own sites only, with today's entry status.
+  const pf = await pm.get('/api/plan/portfolio');
+  assert.equal(pf.status, 200);
+  assert.deepEqual(pf.data.sites.map(s => s.id), [site]);
+  assert.ok(pf.data.sites[0].engineers.includes('Demo Site Engineer'));
+  // Works like an engineer elsewhere; no admin set-up, logins or bill decisions.
+  assert.equal((await pm.get(`/api/sites/${site}/dashboard`)).status, 200);
+  assert.equal((await pm.get('/api/admin/sites')).status, 403);
+  assert.equal((await pm.post('/api/admin-users', { name: 'X', mobile: '9111111111', role: 'admin', pin: '123456' })).status, 403);
+  const bill = db.prepare('SELECT id FROM bills LIMIT 1').get();
+  assert.equal((await pm.post(`/api/bills/${bill.id}/decision`, { decision: 'approve' })).status, 403);
+  // Admin can create both new roles.
+  const a = await session('9876543210', '123456');
+  assert.equal((await a.post('/api/admin-users', { name: 'Client Two', mobile: '9222222222', role: 'client', pin: '246810', site_ids: [site] })).status, 200);
+  assert.equal((await a.post('/api/admin-users', { name: 'PM Two', mobile: '9333333333', role: 'pm', pin: '246810', site_ids: [] })).status, 400, 'needs a site');
+});

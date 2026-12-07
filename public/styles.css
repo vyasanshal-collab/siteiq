@@ -157,3 +157,4 @@ details.dpr>form{padding:14px 16px 16px}
 .pchart .sw{display:inline-block;width:16px;height:0;border-top:2px solid var(--s-actual)}
 .pchart .sw.planned{border-top:2px dashed var(--s-planned)}
 .pchart .tip{position:absolute;top:28px;width:150px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:8px;padding:6px 8px;font-size:12px;pointer-events:none;color:var(--ink)}
+.li .main .blk{display:block}

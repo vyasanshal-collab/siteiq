@@ -3,7 +3,7 @@ const calc = require('../calc');
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 module.exports = (r, { db, auth, audit }) => {
-  const managers = auth.requireRole('admin', 'engineer');
+  const managers = auth.requireRole('admin', 'pm', 'engineer');
   const admin = auth.requireRole('admin');
 
   r.get('/sites/:siteId/bills', managers, wrap((req, res) => {

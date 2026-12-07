@@ -13,8 +13,8 @@ const REJECT_TEXT = {
 
 module.exports = (r, ctx) => {
   const { db, cfg, face, auth, audit } = ctx;
-  const managers = auth.requireRole('admin', 'engineer');
-  const labourUsers = auth.requireRole('admin', 'engineer', 'supplier');
+  const managers = auth.requireRole('admin', 'pm', 'engineer');
+  const labourUsers = auth.requireRole('admin', 'pm', 'engineer', 'supplier');
 
   function gangsFor(req, siteId) {
     const base = `SELECT g.*, v.name AS vendor, a.name AS activity FROM gangs g JOIN vendors v ON v.id = g.vendor_id LEFT JOIN activities a ON a.id = g.activity_id WHERE g.site_id = ? AND g.active = 1`;

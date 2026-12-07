@@ -7,8 +7,8 @@ const EDIT_REASONS = ['Counting error', 'Wrong item or quantity typed', 'Materia
 
 module.exports = (r, ctx) => {
   const { db, cfg, auth, audit } = ctx;
-  const staff = auth.requireRole('admin', 'engineer', 'store');
-  const managers = auth.requireRole('admin', 'engineer');
+  const staff = auth.requireRole('admin', 'pm', 'engineer', 'store');
+  const managers = auth.requireRole('admin', 'pm', 'engineer');
   const site = req => auth.assertSite(req, req.params.siteId);
 
   // Stock: quantities for everyone on the material side; received/issued totals for managers.

@@ -24,7 +24,8 @@ module.exports = (r, { db, auth }) => {
       return res.json({ role, today, vendor: req.user.vendor_name, gangs });
     }
 
-    // Site engineer and admin.
+    if (role === 'client') return res.status(403).json({ error: 'Not available.' });
+    // Site engineer, project manager and admin.
     const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(s);
     const alerts = [];
     calc.recon(db, s, site.tolerance_pct).forEach(a => a.rows.filter(x => x.status === 'over').forEach(x =>

@@ -1,7 +1,8 @@
 {
   "name": "SiteIQ",
   "short_name": "SiteIQ",
-  "description": "Material, labour, expenses and bills for your construction sites.",
+  "description": "Plan, progress, material, labour, expenses and bills for your construction sites.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

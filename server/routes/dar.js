@@ -5,7 +5,7 @@ const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch
 
 module.exports = (r, ctx) => {
   const { db, auth } = ctx;
-  const can = auth.requireRole('admin', 'engineer');
+  const can = auth.requireRole('admin', 'pm', 'engineer');
 
   const editionId = q => {
     if (q.edition) { const e = db.prepare('SELECT id FROM dar_editions WHERE id = ?').get(intId(q.edition, 'edition')); if (!e) throw notFound('Edition not found.'); return e.id; }

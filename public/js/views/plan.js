@@ -1,7 +1,7 @@
 // Plan: activity plan, daily/weekly/monthly tracking, targets, daily progress entry (DPR) with manpower, plan import.
 // Admins and site engineers only.
 import { get, post, put, sendOrQueue } from '../api.js';
-import { $, $$, esc, toast, inr, showError } from '../ui.js';
+import { $, $$, esc, toast, inr, showError, openSheet, closeSheet } from '../ui.js';
 
 const st = { period: 'week', date: null, entryDay: null };
 const fig = (n, d = 2) => (n == null ? '–' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: d }));
@@ -17,10 +17,13 @@ const STATUS = {
 const chip = s => `<span class="chip ${STATUS[s][0]}">${STATUS[s][1]}</span>`;
 const rangeLabel = (p, r) => p === 'day' ? dlabel(r.from, true) : p === 'week' ? `${dlabel(r.from)} – ${dlabel(r.to, true)}` : `${MONTHS[+r.from.slice(5, 7) - 1]} ${r.from.slice(0, 4)}`;
 const periodName = { day: 'Day', week: 'Week', month: 'Month' };
+const canEnter = app => app.role !== 'client';                 // site engineers, project managers, admins
+const canPlan = app => app.role === 'admin' || app.role === 'pm';
 
 export async function render(app, route) {
-  if (route === 'plan-entry') return renderEntry(app);
-  if (route === 'plan-import') return renderImport(app);
+  if (route === 'plan-entry') return canEnter(app) ? renderEntry(app) : renderOverview(app);
+  if (route === 'plan-import') return canPlan(app) ? renderImport(app) : renderOverview(app);
+  if (route === 'plan-edit') return canPlan(app) ? renderEdit(app) : renderOverview(app);
   const m = /^plan-(\d+)$/.exec(route);
   if (m) return renderActivity(app, Number(m[1]));
   return renderOverview(app);
@@ -66,7 +69,8 @@ async function renderOverview(app) {
   };
   const noEntry = d.period === 'day' && !s.entries && s.work_days ? `<p class="banner">No progress entered for ${dlabel(d.range.from, true)} yet.</p>` : '';
   app.view.innerHTML = `<section class="stack">
-      <div class="row between"><h1>Plan &amp; progress</h1><button type="button" class="btn primary" data-go="plan-entry">+ Daily progress</button></div>
+      <div class="row between"><h1>${canEnter(app) ? 'Plan &amp; progress' : 'Project progress'}</h1>${canEnter(app) ? '<button type="button" class="btn primary" data-go="plan-entry">+ Daily progress</button>' : ''}</div>
+      ${app.role === 'client' ? `<p class="small muted">Work done against the agreed programme, updated daily by the site team.</p>` : ''}
       ${periodControls(d)}</section>
     ${noEntry}
     <section class="kpis">
@@ -76,10 +80,10 @@ async function renderOverview(app) {
       <div class="kpi ok"><span class="v num">${fig(s.man_days, 1)}</span><span class="t">man-days deployed${s.value != null ? ` · work done ${inr(s.value)}` : ''}</span></div>
     </section>
     ${d.activities.length ? [...groups].map(([g, rows]) => `<section class="card"><h3>${esc(g || 'Activities')}</h3><div class="list">${rows.map(row).join('')}</div></section>`).join('')
-      : `<section class="card"><h3>No activities in this ${d.period}</h3><p class="small muted">${app.role === 'admin' ? 'Add work items with planned quantity and dates in Setup, or import your plan from Excel.' : 'Ask your admin to add the plan for this site.'}</p>
-        ${app.role === 'admin' ? '<div class="btns"><button type="button" class="btn" data-go="setup-activities">Work items</button><button type="button" class="btn" data-go="plan-import">Import plan</button></div>' : ''}</section>`}
+      : `<section class="card"><h3>No activities in this ${d.period}</h3><p class="small muted">${canPlan(app) ? 'Add activities with planned quantity and dates, or import your plan from Excel.' : app.role === 'client' ? 'The site team has not shared a programme for this period yet.' : 'Ask your project manager to add the plan for this site.'}</p>
+        ${canPlan(app) ? '<div class="btns"><button type="button" class="btn" data-go="plan-edit">Edit plan</button><button type="button" class="btn" data-go="plan-import">Import plan</button></div>' : ''}</section>`}
     ${s.trades.length ? `<section class="card"><h3>Manpower by trade</h3><div class="list">${s.trades.map(t => `<div class="li"><span class="main"><b>${esc(t.trade)}</b></span><span class="end num"><b>${fig(t.man_days, 1)}</b> <span class="xs muted">man-days</span></span></div>`).join('')}</div></section>` : ''}
-    <div class="btns"><a class="btn" href="${app.siteUrl(`/plan/report.csv?${q()}`)}">Download ${d.period === 'day' ? 'daily' : d.period + 'ly'} report (CSV)</a>${app.role === 'admin' ? '<button type="button" class="btn" data-go="plan-import">Import plan</button>' : ''}</div>`;
+    <div class="btns"><a class="btn" href="${app.siteUrl(`/plan/report.csv?${q()}`)}">Download ${d.period === 'day' ? 'daily' : d.period + 'ly'} report (CSV)</a>${canPlan(app) ? '<button type="button" class="btn" data-go="plan-edit">Edit plan</button><button type="button" class="btn" data-go="plan-import">Import plan</button>' : ''}</div>`;
   app.setHandlers({ click(e, t) { periodClick(app, t, d); } });
 }
 
@@ -131,7 +135,7 @@ async function renderActivity(app, id) {
   const d = await get(app.siteUrl(`/plan/activities/${id}?${q()}`));
   const a = d.activity, t = d.targets;
   const late = a.forecast_finish && a.forecast_finish !== 'done' && a.finish_day && a.forecast_finish > a.finish_day;
-  const targetForm = (k, label) => `<form class="stack" data-target="${k}" data-start="${t[k].from}" novalidate>
+  const targetForm = (k, label) => !t ? '' : `<form class="stack" data-target="${k}" data-start="${t[k].from}" novalidate>
       <div class="field"><label for="tg-${k}">${label} (${dlabel(t[k].from)} – ${dlabel(t[k].to)}), ${esc(a.unit)}</label>
       <input id="tg-${k}" type="number" step="any" min="0" inputmode="decimal" value="${t[k].set ?? ''}" placeholder="${t[k].plan != null ? 'Plan: ' + fig(t[k].plan) : 'No plan'}">
       <span class="hint">${t[k].set != null ? 'Set by your team.' : 'Empty: the straight-line plan is used.'} ${t[k].plan != null ? `Plan gives ${fig(t[k].plan)} ${esc(a.unit)}.` : ''}</span></div>
@@ -152,15 +156,17 @@ async function renderActivity(app, id) {
       <div class="row between"><span>Manpower</span><b class="num">${fig(a.man_days, 1)} man-days${a.output_per_man_day != null ? ` · ${fig(a.output_per_man_day)} ${esc(a.unit)}/man-day` : ''}</b></div>
       ${a.value != null ? `<div class="row between"><span>Value of work done</span><b class="num">${inr(a.value)}</b></div>` : ''}
       <h3>Manpower deployed</h3>
-      ${a.manpower.length ? `<div class="list">${a.manpower.map(m => `<div class="li"><span class="main"><b>${esc(m.trade)}</b><span>${esc(m.vendor)}</span></span><span class="end num"><b>${fig(m.man_days, 1)}</b> <span class="xs muted">man-days</span></span></div>`).join('')}</div>` : '<p class="small muted">No manpower recorded in this period.</p>'}
-      <h3>Material used</h3>
-      ${a.materials.length ? `<div class="list">${a.materials.map(m => `<div class="li"><span class="main"><b>${esc(m.item)}</b><span class="num">${m.issued > 0 ? `Issued ${fig(m.issued)} ${esc(m.unit)}` : 'None issued in this period'}${m.theoretical != null ? ` · as per norm ${fig(m.theoretical)}` : ''}</span></span>
+      ${a.manpower.length ? `<div class="list">${a.manpower.map(m => `<div class="li"><span class="main"><b>${esc(m.trade)}</b>${m.vendor ? `<span>${esc(m.vendor)}</span>` : ''}</span><span class="end num"><b>${fig(m.man_days, 1)}</b> <span class="xs muted">man-days</span></span></div>`).join('')}</div>` : '<p class="small muted">No manpower recorded in this period.</p>'}
+      ${a.materials ? `<h3>Material used</h3>` : ''}
+      ${!a.materials ? '' : a.materials.length ? `<div class="list">${a.materials.map(m => `<div class="li"><span class="main"><b>${esc(m.item)}</b><span class="num">${m.issued > 0 ? `Issued ${fig(m.issued)} ${esc(m.unit)}` : 'None issued in this period'}${m.theoretical != null ? ` · as per norm ${fig(m.theoretical)}` : ''}</span></span>
         ${m.variance_pct != null && m.issued > 0 ? `<span class="chip ${m.variance_pct > 3 ? 'bad' : m.variance_pct < -10 ? 'warn' : 'ok'}">${m.variance_pct > 0 ? '+' : ''}${fig(m.variance_pct, 1)}%</span>` : ''}</div>`).join('')}</div>
         <p class="xs muted">Issued: material the store issued to this activity in the period. As per norm: work achieved × material norm. The store often issues in batches, so compare over a month.</p>` : '<p class="small muted">No material norms or issues for this activity.</p>'}
     </section>
-    <section class="card stack"><h3>Targets</h3>${targetForm('week', 'This week')}${targetForm('month', 'This month')}</section>
-    <section class="card"><div class="row between"><h3>Daily entries</h3><button type="button" class="btn sm primary" data-act="enter">+ Enter</button></div>
-      ${d.entries.length ? `<div class="list">${d.entries.map((e, i) => `<button type="button" class="li" ${i >= 10 ? 'hidden data-more' : ''} data-day="${e.day}"><span class="main"><b class="num">${dlabel(e.day, true)} · ${fig(e.qty)} ${esc(a.unit)}</b><span>${fig(e.man_days, 1)} man-days · ${esc(e.by_name)}${e.remarks ? ' · ' + esc(e.remarks) : ''}</span></span><span class="muted">Edit ›</span></button>`).join('')}</div>${d.entries.length > 10 ? `<button type="button" class="btn sm" data-act="all-entries">Show all ${d.entries.length}</button>` : ''}` : '<p class="small muted">No daily progress entered yet.</p>'}
+    ${canEnter(app) ? `<section class="card stack"><h3>Targets</h3>${targetForm('week', 'This week')}${targetForm('month', 'This month')}</section>` : ''}
+    <section class="card"><div class="row between"><h3>Daily entries</h3>${canEnter(app) ? '<button type="button" class="btn sm primary" data-act="enter">+ Enter</button>' : ''}</div>
+      ${d.entries.length ? `<div class="list">${d.entries.map((e, i) => canEnter(app)
+        ? `<button type="button" class="li" ${i >= 10 ? 'hidden data-more' : ''} data-day="${e.day}"><span class="main"><b class="num">${dlabel(e.day, true)} · ${fig(e.qty)} ${esc(a.unit)}</b><span>${fig(e.man_days, 1)} man-days · ${esc(e.by_name)}${e.remarks ? ' · ' + esc(e.remarks) : ''}</span></span><span class="muted">Edit ›</span></button>`
+        : `<div class="li" ${i >= 10 ? 'hidden data-more' : ''}><span class="main"><b class="num">${dlabel(e.day, true)} · ${fig(e.qty)} ${esc(a.unit)}</b><span>${fig(e.man_days, 1)} man-days on site</span></span></div>`).join('')}</div>${d.entries.length > 10 ? `<button type="button" class="btn sm" data-act="all-entries">Show all ${d.entries.length}</button>` : ''}` : '<p class="small muted">No daily progress entered yet.</p>'}
     </section>`;
   wireChart(d.series, a.unit);
   app.setHandlers({
@@ -331,6 +337,59 @@ function renderImport(app) {
           btn.disabled = false;
         }
       }
+    },
+  });
+}
+
+// ---------- edit plan (project manager, admin) ----------
+const EDIT_FIELDS = [
+  ['grp', 'Group (block, floor or stage)', 'text', 'e.g. Tower B – 5th floor'],
+  ['name', 'Activity', 'text', 'e.g. RCC M25 slab'],
+  ['unit', 'Unit', 'text', 'cum, sqm, MT, rmt…'],
+  ['planned_qty', 'Planned quantity (total scope)', 'number', ''],
+  ['start_day', 'Planned start', 'date', ''],
+  ['finish_day', 'Planned finish', 'date', ''],
+  ['rate', 'Rate ₹ per unit (optional)', 'number', 'Used for value of work done and to weight overall progress.'],
+  ['boq_ref', 'BOQ reference', 'text', ''],
+  ['dar_code', 'DAR item code (optional)', 'text', ''],
+  ['opening_qty', 'Work done before daily entries began', 'number', 'Daily entries are added to this.'],
+  ['seq', 'Order in list', 'number', ''],
+];
+
+async function renderEdit(app) {
+  const d = await get(app.siteUrl('/plan/activities'));
+  const groups = new Map();
+  d.rows.forEach(r => { const g = r.active ? r.grp || 'Activities' : 'Inactive'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
+  app.view.innerHTML = `<section class="stack"><button type="button" class="btn sm ghost" data-go="plan" style="align-self:flex-start">← Plan</button>
+      <div class="row between"><h1>Edit plan</h1><button type="button" class="btn primary" data-act="add">+ Activity</button></div>
+      <p class="small muted">For the site selected at the top. Changing quantities or dates re-plans the targets from the straight-line plan; targets you set for a week or month stay. Material norms are set by the admin in Setup.</p>
+      <button type="button" class="btn" data-go="plan-import" style="align-self:flex-start">Import from Excel (CSV)</button></section>
+    ${d.rows.length ? [...groups].map(([g, rows]) => `<section class="card"><h3>${esc(g)}</h3><div class="list">${rows.map(r => `<button type="button" class="li" data-edit="${r.id}"><span class="main"><b>${esc(r.name)}</b>
+      <span class="num">${r.planned_qty ? `${fig(r.planned_qty)} ${esc(r.unit)}` : 'No quantity'} · ${r.start_day ? `${dlabel(r.start_day)} – ${r.finish_day ? dlabel(r.finish_day, true) : '?'}` : 'no dates'} · done ${fig(r.done_qty)}</span></span><span class="muted">Edit ›</span></button>`).join('')}</div></section>`).join('')
+      : '<section class="card"><p class="small muted">No activities yet. Add them one by one, or import the programme from Excel.</p></section>'}`;
+  const form = r => {
+    openSheet(`<h2>${r ? 'Edit activity' : 'Add activity'}</h2><form id="f-act" class="stack" novalidate>
+      ${EDIT_FIELDS.map(([k, label, type, hint]) => `<div class="field"><label for="pa-${k}">${label}</label><input id="pa-${k}" data-k="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} value="${esc(r ? (r[k] ?? '') : (k === 'grp' && d.rows.length ? d.rows[d.rows.length - 1].grp : ''))}">${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>`).join('')}
+      ${r ? `<label class="check"><input type="checkbox" data-k="active" ${r.active ? 'checked' : ''}><span>Active (untick to remove from the plan; its history is kept)</span></label>` : ''}
+      <p class="err" hidden></p><div class="btns"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    $('#f-act').dataset.id = r ? r.id : '';
+  };
+  app.setHandlers({
+    click(e, t) {
+      if (t.dataset.act === 'add') form(null);
+      if (t.dataset.edit) form(d.rows.find(x => x.id === Number(t.dataset.edit)));
+    },
+    async submit(e, f) {
+      if (f.id !== 'f-act') return;
+      const body = {};
+      $$('[data-k]', f).forEach(x => { body[x.dataset.k] = x.type === 'checkbox' ? x.checked : x.value.trim(); });
+      if (!body.name || !body.unit) return showError(f, 'Activity and unit are required.');
+      if (body.start_day && body.finish_day && body.finish_day < body.start_day) return showError(f, 'Finish date is before the start date.');
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      try {
+        if (f.dataset.id) await put(app.siteUrl(`/plan/activities/${f.dataset.id}`), body); else await post(app.siteUrl('/plan/activities'), body);
+        closeSheet(); toast('Plan saved'); app.refresh();
+      } catch (err) { showError(f, err.message); } finally { btn.disabled = false; }
     },
   });
 }

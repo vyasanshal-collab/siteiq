@@ -22,6 +22,8 @@ const ICON = {
 // Tabs per role. Screens a role cannot use are not offered, and the server refuses them anyway.
 const TABS = {
   admin: [['home', 'Home'], ['plan', 'Plan'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
+  pm: [['home', 'Home'], ['plan', 'Plan'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
+  client: [['plan', 'Progress']],
   engineer: [['home', 'Home'], ['plan', 'Plan'], ['material', 'Material'], ['labour', 'Labour'], ['expenses', 'Expenses'], ['bills', 'Bills'], ['rates', 'Rates']],
   store: [['home', 'Home'], ['material', 'Material']],
   supplier: [['home', 'Attendance']],
@@ -29,6 +31,8 @@ const TABS = {
 const ROUTES = { home, material, labour, expenses: money, bills: money, setup, rates, plan };
 // Screens reached from the ☰ menu instead of a tab.
 const MENU_ROUTES = { admin: ['setup'] };
+// Where each role lands. Clients see only project progress.
+const START = { client: 'plan' };
 
 export const app = {
   me: null, sites: [], siteId: null, today: null, route: 'home', handlers: {},
@@ -38,6 +42,11 @@ export const app = {
   go(route) { if (location.hash !== '#' + route) location.hash = route; else render(); },
   refresh() { render(); },
   setHandlers(h) { this.handlers = h || {}; },
+  switchSite(id) {
+    this.siteId = Number(id);
+    try { localStorage.setItem('siteiq-site', String(this.siteId)); } catch (_) {}
+    $('#siteSel').value = String(this.siteId);
+  },
   async reloadSites() {
     const me = await get('/api/me');
     app.sites = me.sites;
@@ -54,7 +63,7 @@ function allowed(route) {
 
 async function render() {
   const route = (location.hash || '#home').slice(1) || 'home';
-  app.route = allowed(route) ? route : 'home';
+  app.route = allowed(route) ? route : (START[app.role] || 'home');
   const top = app.route.split('-')[0];
   document.querySelectorAll('#tabsIn button').forEach(b => {
     if (b.dataset.go === top || (top === 'bill' && b.dataset.go === 'bills')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -80,7 +89,8 @@ function noSiteHtml() {
 function buildShell() {
   $('#tabsIn').innerHTML = TABS[app.role].map(([k, label]) => `<button type="button" data-go="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${ICON[k === 'home' && app.role === 'supplier' ? 'labour' : k]}</svg>${label}</button>`).join('');
   $('#siteSel').innerHTML = app.sites.map(s => `<option value="${s.id}" ${s.id === app.siteId ? 'selected' : ''}>${esc(s.name)}</option>`).join('') || '<option>No site</option>';
-  const roleName = { admin: 'Admin', engineer: 'Site engineer', store: 'Storekeeper', supplier: 'Labour supplier' }[app.role];
+  const roleName = { admin: 'Admin', pm: 'Project manager', engineer: 'Site engineer', store: 'Storekeeper', supplier: 'Labour supplier', client: 'Client' }[app.role];
+  $('#tabs').hidden = TABS[app.role].length < 2;
   $('#whoami').textContent = `${app.me.name} · ${roleName}${app.me.vendor_name ? ' · ' + app.me.vendor_name : ''}`;
 }
 

@@ -31,6 +31,23 @@ function migrate(db) {
   // done_qty = opening_qty (work done before daily entries began) + all daily progress.
   add('activities', 'opening_qty', 'REAL DEFAULT 0', 'UPDATE activities SET opening_qty = COALESCE(done_qty, 0)');
   add('sites', 'work_days', "TEXT DEFAULT '1111110'"); // Mon..Sun, 1 = working day
+
+  // Roles 'pm' (project manager) and 'client' added: widen the users.role check (SQLite needs a table rebuild).
+  const t = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
+  if (t && !t.sql.includes("'client'")) {
+    const newSql = t.sql.replace(/CHECK \(role IN \([^)]*\)\)/, "CHECK (role IN ('admin','pm','engineer','store','supplier','client'))")
+      .replace(/CREATE TABLE (IF NOT EXISTS )?"?users"?/, 'CREATE TABLE users_new');
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(newSql);
+      db.exec('INSERT INTO users_new SELECT * FROM users');
+      db.exec('DROP TABLE users');
+      db.exec('ALTER TABLE users_new RENAME TO users');
+    })();
+    db.pragma('foreign_keys = ON');
+    const bad = db.pragma('foreign_key_check');
+    if (bad.length) throw new Error('Database check failed after updating roles.');
+  }
 }
 
 module.exports = { open };

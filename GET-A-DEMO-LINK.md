@@ -33,6 +33,8 @@ For real use, your developer follows `README.md` instead.
   - Storekeeper: 9000000002
   - Site engineer: 9000000003
   - Labour supplier: 9000000004
+  - Project manager: 9000000005
+  - Client: 9000000006 (sees project progress only)
 
   Anyone who has your link can try these logins, so change their PINs in **Setup → People and logins** if you share the link widely.
 

@@ -5,7 +5,7 @@ const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch
 const CATEGORIES = ['Local purchase', 'Fuel', 'Equipment hire', 'Transport', 'Site welfare', 'Labour advance', 'Repairs', 'Other'];
 
 module.exports = (r, { db, cfg, auth, audit }) => {
-  const managers = auth.requireRole('admin', 'engineer');
+  const managers = auth.requireRole('admin', 'pm', 'engineer');
   const admin = auth.requireRole('admin');
 
   r.get('/sites/:siteId/expenses', managers, wrap((req, res) => {

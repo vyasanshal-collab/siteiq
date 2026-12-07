@@ -142,7 +142,7 @@ module.exports = (r, ctx) => {
     const b = req.body;
     const name = str(b.name, 'Name', { max: 80 });
     if (!validMobile(b.mobile)) throw bad('Enter a 10-digit Indian mobile number.');
-    if (!['admin', 'engineer', 'store', 'supplier'].includes(b.role)) throw bad('Choose a role.');
+    if (!['admin', 'pm', 'engineer', 'store', 'supplier', 'client'].includes(b.role)) throw bad('Choose a role.');
     let vendorId = null;
     if (b.role === 'supplier') {
       vendorId = intId(b.vendor_id, 'Labour supplier');

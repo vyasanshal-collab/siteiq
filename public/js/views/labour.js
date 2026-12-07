@@ -66,7 +66,7 @@ function labourHandlers(app, data) {
 }
 
 function workerRow(w, g, app) {
-  const canCheck = app.role === 'engineer' || app.role === 'admin' || app.role === 'supplier';
+  const canCheck = ['engineer', 'pm', 'admin', 'supplier'].includes(app.role);
   let end;
   if (w.present) end = `<span class="chip ok">In ${fmtTime(w.time_in)}</span>`;
   else if (!w.enrolled) end = app.role === 'supplier' ? '<span class="chip neutral">Not enrolled</span>' : `<button type="button" class="btn sm" data-enrol="${w.id}">Enrol face</button>`;

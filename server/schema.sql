@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   mobile TEXT NOT NULL UNIQUE,
   pin_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin','engineer','store','supplier')),
+  role TEXT NOT NULL CHECK (role IN ('admin','pm','engineer','store','supplier','client')),
   vendor_id INTEGER REFERENCES vendors(id),   -- required for role 'supplier'
   active INTEGER DEFAULT 1,
   failed_logins INTEGER DEFAULT 0,
